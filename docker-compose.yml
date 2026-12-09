@@ -1,0 +1,17 @@
+version: "3.9"
+
+services:
+  dashboard:
+    build: .
+    container_name: dashboard-farma
+    ports:
+      - "8501:8501"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+      - ./src:/app/src   # Hot reload en desarrollo
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+

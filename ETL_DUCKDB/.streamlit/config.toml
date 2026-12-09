@@ -1,0 +1,8 @@
+[theme]
+primaryColor = "#257de0"
+font = "sans serif"
+borderColor = "#e2e2e2"
+showWidgetBorder = true
+
+[server]
+runOnSave = true

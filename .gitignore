@@ -1,0 +1,80 @@
+# ============================================================
+# Secretos / variables de entorno
+# ============================================================
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.streamlit/secrets.toml
+**/.streamlit/secrets.toml
+
+# Contiene un token de Microsoft Graph escrito en el código
+ETL_DUCKDB/conexion_drive.py
+
+# ============================================================
+# Python
+# ============================================================
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+build/
+dist/
+.eggs/
+
+# Entornos virtuales
+.venv/
+venv/
+env/
+
+# Tests / cobertura / linters
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.tox/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# ============================================================
+# DuckDB: el código de duckdb/ SÍ se sube; solo se excluyen
+# los archivos de base de datos (GBs) y los logs del ETL
+# ============================================================
+*.duckdb
+*.duckdb.wal
+*.duckdb.tmp/
+*.wal
+duckdb/logs/
+*.log
+
+# Estado local del ETL anterior
+ETL_DUCKDB/estado_etl.json
+
+# ============================================================
+# Datos de negocio (Excel descargados de SharePoint)
+# ============================================================
+data/sharepoint/*
+!data/sharepoint/.gitkeep
+*.xlsx
+*.xls
+*.csv
+*.parquet
+
+# ============================================================
+# Archivos de Office temporales
+# ============================================================
+~$*
+
+# ============================================================
+# Editor / sistema operativo
+# ============================================================
+.vscode/*
+!.vscode/settings.json
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
