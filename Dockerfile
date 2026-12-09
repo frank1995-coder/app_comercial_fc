@@ -17,6 +17,7 @@ COPY pyproject.toml .
 RUN pip install --no-cache-dir .
 
 COPY src/ ./src/
+COPY .streamlit/ ./.streamlit/
 COPY data/ ./data/
 
 EXPOSE 8501

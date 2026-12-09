@@ -1,0 +1,19 @@
+# Se lee cuando `streamlit run` se ejecuta desde la raíz del proyecto (appComercial/).
+[server]
+headless = true
+port = 8501
+address = "0.0.0.0"      # en el servidor Linux; ponlo detrás de nginx si se publica
+runOnSave = false
+fileWatcherType = "none"  # producción: sin recarga automática
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+showSidebarNavigation = false
+
+[theme]
+# Solo el color de foco/acento de los widgets nativos; el resto lo pone el tema Ruta PDV (claro/oscuro).
+primaryColor = "#1f9d55"
+font = "sans-serif"

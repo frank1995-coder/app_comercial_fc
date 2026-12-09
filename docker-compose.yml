@@ -8,8 +8,11 @@ services:
       - "8501:8501"
     env_file:
       - .env
+    environment:
+      - DUCKDB_PATH=/app/duckdb/farmcorp.duckdb
     volumes:
       - ./data:/app/data
+      - ./duckdb:/app/duckdb:ro   # farmcorp.duckdb (la app solo lee; el ETL escribe)
       - ./src:/app/src   # Hot reload en desarrollo
     extra_hosts:
       - "host.docker.internal:host-gateway"
