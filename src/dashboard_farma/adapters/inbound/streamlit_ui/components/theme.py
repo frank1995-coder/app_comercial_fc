@@ -50,6 +50,7 @@ _BASE = """
 [data-testid="stExpandSidebarButton"]{background:var(--surface)!important;border:1px solid var(--line)!important;border-radius:10px!important;
  box-shadow:var(--shadow);min-width:40px;min-height:40px;display:flex!important;align-items:center;justify-content:center}
 .st-key-menu [role="radiogroup"]{gap:2px;width:100%}
+.st-key-menu [data-testid="stRadio"],.st-key-menu [data-testid="stRadio"]>div,.st-key-menu [role="radiogroup"]>*{width:100%!important;max-width:100%}
 .st-key-menu [role="radiogroup"] label{display:flex;align-items:center;width:100%;min-height:42px;padding:0 12px;border-radius:10px;margin:0;cursor:pointer}
 .st-key-menu [role="radiogroup"] label>div>div:first-child:not([data-testid]){display:none!important}
 .st-key-menu [role="radiogroup"] label p{font-size:14.5px!important;font-weight:500;color:var(--ink-2)!important;display:flex;align-items:center;gap:10px}

@@ -19,6 +19,7 @@ import streamlit as st  # noqa: E402
 
 from dashboard_farma.adapters.inbound.streamlit_ui import state_manager as sm  # noqa: E402
 from dashboard_farma.adapters.inbound.streamlit_ui.components import ui  # noqa: E402
+from dashboard_farma.adapters.inbound.streamlit_ui.components.marca import logo_html  # noqa: E402
 from dashboard_farma.adapters.inbound.streamlit_ui.components.theme import aplicar_tema  # noqa: E402
 from dashboard_farma.adapters.inbound.streamlit_ui.services import comercial as svc  # noqa: E402
 from dashboard_farma.adapters.inbound.streamlit_ui.vistas import (  # noqa: E402
@@ -44,7 +45,9 @@ def _menu_lateral(meta) -> None:
     with st.sidebar:
         fecha = meta.estado.fecha_datos
         datos = f"Datos al {fecha.day} {MESES_CORTOS[fecha.month - 1]} {fecha.year}" if fecha else "Sin datos"
-        st.html(f'<div class="brand" style="padding:2px 4px 10px"><b>Ruta PDV</b><small>{datos}</small></div>')
+        st.html(f'<div style="padding:0 4px 4px">{logo_html(sm.get_tema())}</div>'
+                f'<div class="brand" style="padding:6px 4px 10px;border-top:1px solid var(--line);margin-top:10px">'
+                f'<b>Ruta PDV</b><small>{datos}</small></div>')
         with st.container(key="menu"):
             elegido = st.radio("Secciones", list(MENU), index=list(MENU).index(sm.get_tab()),
                                format_func=lambda k: f"{MENU[k][0]} {MENU[k][1]}", label_visibility="collapsed",
