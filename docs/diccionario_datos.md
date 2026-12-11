@@ -9,8 +9,9 @@ Base analítica en DuckDB, de solo lectura para el asistente. Replica el modelo 
 
 | Término | Significado |
 |---|---|
-| PDV | Punto de venta (farmacia). Se identifica con `empresa_general` (ej. `FC004`). Una farmacia puede tener varias bodegas (`id_bodega`); **siempre agrega por `empresa_general`** al hablar de un PDV. |
-| Zona | `dim_bodega.zona_comercial`: COSTA CENTRO 1, COSTA CENTRO 2, COSTA NORTE, COSTA SUR, DURAN, GUAYAS 1, GUAYAS 2, ORIENTE, SIERRA CENTRO, SIERRA NORTE. Las zonas que empiezan con `BODEGA` o `ADMIN` **no son PDV**: exclúyelas de rankings y totales comerciales. |
+| PDV | Punto de venta (farmacia). Se identifica con `empresa_general` (ej. `FC004`). **Siempre agrega por `empresa_general`** al hablar de un PDV. |
+| Zona | `dim_bodega.zona_comercial`: COSTA CENTRO 1, COSTA CENTRO 2, COSTA NORTE, COSTA SUR, DURAN, GUAYAS 1, GUAYAS 2, ORIENTE, SIERRA CENTRO, SIERRA NORTE, más BODEGA ABASTECIMIENTO (FC002 "BD DUR DURAN") y BODEGA DISPENSACION (FCDSP), que tienen venta pero no presupuesto. La venta de una zona se suma **por la zona de cada bodega**. |
+| Total compañía | Igual que el Power BI: **incluye todas las bodegas** (también las de zona BODEGA). No excluyas nada del total salvo que el usuario lo pida. |
 | Región | `dim_bodega.region`: COSTA, SIERRA, ORIENTE (también CORPORATIVO/ADMINISTRACION, que no son PDV). |
 | Venta | Venta neta comercial en USD. |
 | UB | Utilidad bruta en USD. **MB %** (margen bruto) = UB / Venta. |
@@ -29,7 +30,10 @@ Base analítica en DuckDB, de solo lectura para el asistente. Replica el modelo 
 
 | Necesito… | Usa | Nota |
 |---|---|---|
-| Venta, UB o transacciones por PDV/zona y mes (cifra oficial) | `fact_pdv_mes` | La más rápida y la que se actualiza a diario. Es la cifra que muestra el tablero. |
+| **Venta, presupuesto, cumplimiento, crecimiento, UB, transacciones, ticket, rankings, LE, cierre, presupuesto por vendedor** | **Herramientas certificadas** (`kpi_resumen`, `ranking_pdv`, `lineas_estrategicas`, `cierre_mes`, `serie_mensual`, `presupuesto_vendedores`) | Mismas cifras que el tablero y el Power BI. Solo si no alcanzan, usa SQL. |
+| Venta y UB por PDV/zona/mes con SQL (cifra oficial, igual al PBI) | `fact_producto` | `[Venta Neta Producto Actual]` = `sum(venta_neta)`; `[UB Producto]` = `sum(utilidad_bruta_neta)`. |
+| Transacciones con SQL (igual al PBI) | `fact_ticket` | `[Transacciones]` = `sum(ticket_mes)`. Ticket promedio = venta / transacciones. |
+| Venta comercial y fecha de corte | `fact_pdv_mes` | `venta_comercial` es la "Venta Comercial" del PBI (casi igual a la de producto). Su `max(fecha)` es la fecha de corte (`Fecha_Reporte`). |
 | Presupuesto de venta, UB, LE, LMED, Descuento, Flash por PDV y mes | `psto` | Filtra **siempre** `tipo_presupuesto`. |
 | Venta por producto, laboratorio, línea o vendedor por mes | `fact_producto` | 13 M de filas; filtra por `anio_mes`. Revisa su cobertura (sección 6): puede ir atrasada. |
 | Venta por día, por factura o reciente a nivel producto | `fact_venta_detalle` | 56 M de filas: **filtra siempre por `fecha`** (o `periodo`). Venta = `subtotal - devolucion`. |
@@ -97,7 +101,7 @@ descuento (NULL los demás); `categoria` = 'NORMAL' (Descuentazo) o 'FLASH'.
 
 ### Hechos
 
-**core.fact_pdv_mes** — venta comercial por bodega y mes (cifra oficial del tablero). Grano: `id_bodega` × `anio_mes`.
+**core.fact_pdv_mes** — venta comercial por bodega y mes; define la fecha de corte de los datos. Grano: `id_bodega` × `anio_mes`. Para cumplimiento usa `fact_producto` (igual que el PBI).
 | Columna | Descripción |
 |---|---|
 | anio_mes | YYYYMM. |
@@ -106,7 +110,7 @@ descuento (NULL los demás); `categoria` = 'NORMAL' (Descuentazo) o 'FLASH'.
 | utilidad_bruta_comercial | UB USD. |
 | ticket_mes | Transacciones del mes. |
 
-**core.fact_producto** — venta mensual por bodega, producto y vendedor. Grano: `anio_mes` × `id_bodega` × `id_producto` × `usuario_factura`.
+**core.fact_producto** — **fuente oficial de venta y UB** (medidas del PBI). Venta mensual por bodega, producto y vendedor. Grano: `anio_mes` × `id_bodega` × `id_producto` × `usuario_factura`.
 | Columna | Descripción |
 |---|---|
 | anio_mes, fecha_mes | Mes (YYYYMM y primer día). |
@@ -126,7 +130,7 @@ descuento (NULL los demás); `categoria` = 'NORMAL' (Descuentazo) o 'FLASH'.
 | valor_recuperar, costo_bonificacion | Recupero de proveedor y bonificaciones. |
 | cantidad_vendida | Unidades. |
 
-**core.fact_ticket** — transacciones por bodega, vendedor y mes (`ticket_mes`).
+**core.fact_ticket** — **fuente oficial de transacciones**: `ticket_mes` por bodega, vendedor y mes.
 **core.fact_ticket_le** — `venta_neta_le` y `tickets_le` (tickets con al menos un producto LE) por bodega, vendedor y mes.
 **core.fact_ticket_lm** — `venta_neta_lm` y `tickets_lm` (Lunes Medicina) por bodega, vendedor y mes.
 **core.fact_ticket_desct** — `tickets_descuento` por día de descuento (`fecha`, `tipo`, `categoria` NORMAL/FLASH), bodega y vendedor.
@@ -179,12 +183,12 @@ Reglas de unión importantes:
 
 ## 5. Consultas de ejemplo
 
-Venta, presupuesto y cumplimiento por zona en noviembre 2026:
+Venta, presupuesto y cumplimiento por zona en noviembre 2026 (normalmente usa `kpi_resumen`; este es el equivalente en SQL):
 ```sql
 WITH v AS (
-  SELECT b.zona_comercial AS zona, sum(f.venta_comercial) AS venta
-  FROM core.fact_pdv_mes f JOIN core.dim_bodega b USING (id_bodega)
-  WHERE f.anio_mes = 202611 AND b.zona_comercial NOT LIKE 'BODEGA%'
+  SELECT b.zona_comercial AS zona, sum(f.venta_neta) AS venta
+  FROM core.fact_producto f JOIN core.dim_bodega b USING (id_bodega)
+  WHERE f.anio_mes = 202611
   GROUP BY 1),
 z AS (SELECT empresa_general, any_value(zona_comercial) AS zona FROM core.dim_bodega GROUP BY 1),
 p AS (
@@ -193,17 +197,17 @@ p AS (
   WHERE p.tipo_presupuesto = 'Venta' AND p.anio = 2026 AND p.mes = 11
   GROUP BY 1)
 SELECT zona, venta, ppto, venta / ppto AS cumplimiento
-FROM v JOIN p USING (zona) ORDER BY cumplimiento;
+FROM v LEFT JOIN p USING (zona) ORDER BY cumplimiento;
 ```
 
 Top 10 PDV por crecimiento acumulado 2026 vs 2025 (enero–noviembre):
 ```sql
 SELECT b.empresa_general AS pdv, min(b.nombre) AS nombre,
-       sum(f.venta_comercial) FILTER (WHERE f.anio_mes BETWEEN 202601 AND 202611) AS venta_2026,
-       sum(f.venta_comercial) FILTER (WHERE f.anio_mes BETWEEN 202501 AND 202511) AS venta_2025,
+       sum(f.venta_neta) FILTER (WHERE f.anio_mes BETWEEN 202601 AND 202611) AS venta_2026,
+       sum(f.venta_neta) FILTER (WHERE f.anio_mes BETWEEN 202501 AND 202511) AS venta_2025,
        venta_2026 / venta_2025 - 1 AS crecimiento
-FROM core.fact_pdv_mes f JOIN core.dim_bodega b USING (id_bodega)
-WHERE b.zona_comercial NOT LIKE 'BODEGA%'
+FROM core.fact_producto f JOIN core.dim_bodega b USING (id_bodega)
+WHERE f.anio_mes BETWEEN 202501 AND 202611
 GROUP BY 1 HAVING venta_2025 > 0
 ORDER BY crecimiento DESC LIMIT 10;
 ```
@@ -228,6 +232,7 @@ GROUP BY 1 ORDER BY venta DESC LIMIT 5;
 
 ## 6. Reglas para responder
 
+0. Para métricas de venta/presupuesto/LE/cierre usa las herramientas certificadas antes que SQL.
 1. Usa solo las tablas y columnas de este diccionario. Si algo no está, dilo; no inventes columnas.
 2. Antes de responder sobre "el último mes" o "hoy", revisa la cobertura de datos (sección "Cobertura
    actual", que se agrega automáticamente) y menciona la fecha de corte. El mes en curso es parcial.

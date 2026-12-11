@@ -173,6 +173,7 @@ a{color:inherit;text-decoration:none}
 .panel thead th,[class*="st-key-pnl_"] thead th{border-top:0;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);font-weight:600;padding-block:0 8px}
 .panel th:first-child,.panel td:first-child,[class*="st-key-pnl_"] th:first-child,[class*="st-key-pnl_"] td:first-child{text-align:left;position:sticky;left:0;background:var(--surface);padding-left:0;font-weight:600;z-index:1}
 .panel tr.tot td,[class*="st-key-pnl_"] tr.tot td{border-top:2px solid var(--ink);font-weight:600}
+.tw:has(table.vend){max-height:620px;overflow-y:auto} table.vend thead th{position:sticky;top:0;background:var(--surface);z-index:2} table.vend tr.tot td{background:var(--surface-2);font-weight:700} table.vend td small{font-weight:400;font-size:11px}
 .panel tr.sel td,[class*="st-key-pnl_"] tr.sel td{background:var(--surface-2)}
 .panel td.fut,[class*="st-key-pnl_"] td.fut{color:var(--ink-3)}
 .panel td small,[class*="st-key-pnl_"] td small{display:block;font-weight:400;font-size:11px;color:var(--ink-3)}

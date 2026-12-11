@@ -13,7 +13,7 @@ import streamlit as st
 from dashboard_farma.domain.entities.chat import MensajeChat
 from dashboard_farma.domain.value_objects import Alcance, Corte
 
-TABS = ("pdv", "zona", "cierre", "nuevos", "centinela", "pareto", "lineas", "asistente")
+TABS = ("pdv", "zona", "mapa", "vendedor", "cierre", "nuevos", "centinela", "pareto", "lineas", "asistente")
 ORDENES = ("cumplimiento", "venta", "crecimiento", "codigo")
 TEMAS = ("claro", "oscuro")
 

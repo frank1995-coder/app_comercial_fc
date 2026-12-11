@@ -5,8 +5,18 @@ from dashboard_farma.domain.value_objects import Alcance, Corte
 MAR26 = Corte(2026, 3)
 
 
-def test_lineas_completa_meses_desde_detalle(consultas):
-    """fact_producto llega a enero; marzo sale de fact_venta_detalle."""
+def test_lineas_completa_meses_desde_detalle(db_path):
+    """Si fact_producto llega solo a enero, marzo sale de fact_venta_detalle."""
+    import duckdb
+
+    from dashboard_farma.config.container import crear_consultas
+    from dashboard_farma.config.settings import Settings
+
+    con = duckdb.connect(str(db_path))
+    con.execute("DELETE FROM core.fact_producto WHERE anio_mes > 202601")
+    con.close()
+    consultas = crear_consultas(Settings(duckdb_path=db_path, duckdb_memoria=None, duckdb_hilos=None,
+                                         desde_anio_mes=202401, ttl_segundos=60, zonas_excluidas=None))
     l = consultas.lineas(MAR26, Alcance.MES)
     assert l.total.actual == pytest.approx(15 * 2 + 15 * 1 + 6 * 2)
     assert l.total.presupuesto == 200
@@ -38,3 +48,21 @@ def test_pareto(consultas):
     fila = next(f for f in p.filas if f.pdv == "FC004")
     assert fila.falta == pytest.approx(0.95 * 50 - 12 / 15 * 31)
     assert consultas.pareto_le(Corte(2025, 5)) is None
+
+
+def test_lineas_incluye_pdv_solo_con_ppto_le(db_path):
+    """Como [Psto LE] del PBI: un PDV con meta LE pero sin venta ni ppto general ese mes también suma."""
+    import duckdb
+
+    from dashboard_farma.config.container import crear_consultas
+    from dashboard_farma.config.settings import Settings
+
+    con = duckdb.connect(str(db_path))
+    con.execute("INSERT INTO core.dim_bodega VALUES (5,'B5','FARMACIA FUTURA','DURAN','FC005','COSTA',NULL,NULL,NULL,true)")
+    con.execute("INSERT INTO core.psto VALUES ('2026-01-01', 2026, 1, '', 'FC005', 'LE', 40, 'CAPLIN')")
+    con.close()
+    s = crear_consultas(Settings(duckdb_path=db_path, duckdb_memoria=None, duckdb_hilos=None,
+                                 desde_anio_mes=202401, ttl_segundos=60, zonas_excluidas=None))
+    l = s.lineas(Corte(2026, 1), Alcance.MES)
+    assert l.total.presupuesto == 200 + 40
+    assert any(f.pdv == "FC005" for f in l.matriz)

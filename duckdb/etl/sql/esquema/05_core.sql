@@ -118,8 +118,13 @@ CREATE TABLE IF NOT EXISTS core.dim_bodega (
     provincia        VARCHAR,
     canton           VARCHAR,
     supervisor_venta VARCHAR,
-    activo           BOOLEAN NOT NULL DEFAULT true
+    activo           BOOLEAN NOT NULL DEFAULT true,
+    latitud          DOUBLE,                           -- de ref.coordenadas_bodega
+    longitud         DOUBLE
 );
+-- bases creadas antes de las coordenadas
+ALTER TABLE core.dim_bodega ADD COLUMN IF NOT EXISTS latitud DOUBLE;
+ALTER TABLE core.dim_bodega ADD COLUMN IF NOT EXISTS longitud DOUBLE;
 INSERT OR IGNORE INTO core.dim_bodega (id_bodega, codigo, nombre, empresa_general, activo)
 VALUES (-1, '-1', 'SIN BODEGA', '(SIN PDV)', false);
 

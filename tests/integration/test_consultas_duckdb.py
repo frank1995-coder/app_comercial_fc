@@ -12,7 +12,7 @@ def test_metadatos(consultas):
     m = consultas.metadatos()
     assert m.corte_defecto == 202602 and m.mes_parcial == 202603  # marzo va al día 15
     assert m.estado.fecha_datos == date(2026, 3, 15)
-    assert m.estado.ultimo_mes_producto == 202601
+    assert m.estado.ultimo_mes_producto == 202603
     assert "BODEGA ABASTECIMIENTO" not in m.zonas
     assert m.zonas == ["DURAN", "SIERRA NORTE"]
 

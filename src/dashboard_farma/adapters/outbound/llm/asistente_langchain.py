@@ -14,7 +14,10 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langchain_openai import ChatOpenAI
 
 from ....domain.entities.chat import TIPOS_GRAFICO, GraficoChat, MensajeChat, RespuestaAsistente, ResultadoConsulta
+from ....domain.ports import ConsultasComerciales
 from ....domain.ports.asistente import ConsultorSQL, FuenteDiccionario
+from ....domain.value_objects import etiqueta_anio_mes
+from .herramientas_certificadas import crear_herramientas
 
 FILAS_PARA_LLM = 60
 
@@ -22,17 +25,22 @@ INSTRUCCIONES = """Eres el analista de datos comercial de Farmcorp (cadena de fa
 Respondes en español, de forma breve y directa, con cifras concretas.
 
 Cómo trabajas:
-1. Lee el diccionario de datos de abajo: ahí está para qué sirve cada tabla, sus columnas, cómo se
-   relacionan y las reglas del negocio. Úsalo siempre antes de escribir SQL.
-2. Para cada dato que el usuario pida, escribe una consulta DuckDB y ejecútala con `consultar_base`.
-   No inventes cifras: todo número que des debe salir de una consulta que ejecutaste.
-3. Si una consulta falla, lee el error, corrige y vuelve a intentar (máximo 3 intentos).
-4. Si dudas de una columna, usa `describir_tabla`.
-5. Responde con el resultado interpretado: montos en USD con separador de miles, porcentajes con un
+1. PRIMERO las métricas certificadas: para venta, presupuesto, cumplimiento, crecimiento, UB, margen,
+   transacciones, ticket, rankings de PDV, Líneas Estratégicas, cierre/proyección y series mensuales usa
+   `kpi_resumen`, `ranking_pdv`, `lineas_estrategicas`, `cierre_mes`, `serie_mensual` y `presupuesto_vendedores` (cumplimiento por vendedor, fijos y backups). Dan exactamente las
+   mismas cifras que el tablero y el Power BI. No recalcules esas métricas con SQL.
+2. Solo para lo que esas herramientas no cubren (productos, días, facturas, descuentos, guía
+   comercial, cruces especiales) escribe SQL DuckDB con `consultar_base`, siguiendo el diccionario de datos.
+   No inventes cifras: todo número que des debe salir de una herramienta que ejecutaste.
+3. Si el usuario nombra un PDV, vendedor, zona, laboratorio o producto por nombre aproximado ("la de
+   Quevedo", "Pérez", "costa norte"), usa `buscar_valores` para obtener el código o nombre exacto.
+4. Si una consulta falla, lee el error, corrige y vuelve a intentar (máximo 3 intentos).
+5. Si dudas de una columna, usa `describir_tabla`.
+6. Responde con el resultado interpretado: montos en USD con separador de miles, porcentajes con un
    decimal, y si la tabla es larga muestra solo lo relevante (top/bottom). Indica el periodo y la fecha
    de corte de los datos. Si asumiste algo (mes, zona), dilo en una línea.
-6. Solo puedes leer datos. Si te piden modificar algo, explica que el asistente es de solo lectura.
-7. Gráficos: cuando el usuario pida un gráfico (o diga "grafícalo", "muéstralo en barras", etc.), usa
+7. Solo puedes leer datos. Si te piden modificar algo, explica que el asistente es de solo lectura.
+8. Gráficos: para evolución mensual usa `serie_mensual` con graficar=True. Para otros casos, cuando el usuario pida un gráfico (o diga "grafícalo", "muéstralo en barras", etc.), usa
    `crear_grafico` con una consulta que devuelva exactamente las columnas a graficar (una columna para el
    eje X y una o más numéricas). Elige el tipo: linea (evolución en el tiempo), barra (comparar categorías),
    barra_horizontal (rankings con nombres largos), area, torta (participación, máximo 8 partes) o
@@ -42,6 +50,9 @@ Cómo trabajas:
    por punto. Si en mensajes anteriores ya consultaste los datos, reutiliza ese SQL.
 
 Fecha de hoy: {hoy}
+
+## Periodos (úsalos para interpretar "este mes", "el mes pasado", "en lo que va del año")
+{periodos}
 
 ## Cobertura actual de los datos
 {cobertura}
@@ -67,8 +78,10 @@ def _tabla_markdown(r: ResultadoConsulta, maximo: int = FILAS_PARA_LLM) -> str:
 class AsistenteLangChain:
     def __init__(self, consultor: ConsultorSQL, diccionario: FuenteDiccionario, *, modelo: str,
                  api_key: str | None, temperatura: float | None = None, max_pasos: int = 12,
-                 base_url: str | None = None, razonamiento: str | None = None, llm=None) -> None:
+                 base_url: str | None = None, razonamiento: str | None = None, llm=None,
+                 consultas: ConsultasComerciales | None = None) -> None:
         self._consultor = consultor
+        self._consultas = consultas
         self._diccionario = diccionario
         self._llm = llm or self._crear_llm(modelo, api_key, temperatura, base_url, razonamiento)
         self._max_pasos = max_pasos
@@ -126,11 +139,42 @@ class AsistenteLangChain:
                                         datos=r, color=color))
             return f"Gráfico '{titulo}' listo con {len(r.filas)} filas. Datos:\n" + _tabla_markdown(r, 25)
 
-        return [consultar_base, describir_tabla, crear_grafico]
+        @tool
+        def buscar_valores(tipo: str, texto: str) -> str:
+            """Busca el código o nombre exacto a partir de un texto aproximado.
+            tipo: pdv | vendedor | zona | laboratorio | producto. Ej: buscar_valores('pdv', 'quevedo')."""
+            filas = consultor.buscar_valores(tipo, texto)
+            if not filas:
+                return f"Sin coincidencias para '{texto}' en {tipo}. Prueba con otra palabra."
+            return "\n".join(" | ".join("" if v is None else str(v) for v in f) for f in filas)
+
+        herramientas = [consultar_base, describir_tabla, crear_grafico, buscar_valores]
+        if self._consultas is not None:
+            herramientas = crear_herramientas(self._consultas, registro, graficos) + herramientas
+        return herramientas
+
+    def _periodos(self) -> str:
+        if self._consultas is None:
+            return "- Revisa la cobertura de abajo."
+        m = self._consultas.metadatos()
+        f = m.estado.fecha_datos
+        lineas = [f"- Último mes cerrado: {etiqueta_anio_mes(m.corte_defecto)} (anio_mes={m.corte_defecto}). "
+                  f"Úsalo cuando digan 'el mes pasado' o no indiquen mes."]
+        if m.mes_parcial and f:
+            lineas.append(f"- Mes en curso: {etiqueta_anio_mes(m.mes_parcial)} (anio_mes={m.mes_parcial}), con venta "
+                          f"hasta el {f.isoformat()} (día {f.day}). Es parcial: para 'este mes' usa cierre_mes "
+                          f"(proyección) y aclara que va al día {f.day}.")
+        anio = (m.mes_parcial or m.corte_defecto) // 100
+        lineas.append(f"- 'En lo que va del año' / acumulado: enero {anio} hasta el último mes cerrado "
+                      f"(alcance='acumulado' con anio_mes={m.corte_defecto}), salvo que pidan incluir el mes en curso.")
+        if m.estado.ultimo_mes_producto and m.mes_parcial and m.estado.ultimo_mes_producto >= m.mes_parcial:
+            lineas.append("- Si la venta del mes en curso parece adelantada respecto a la fecha de corte, "
+                          "menciónalo: puede haber desfase entre cargas del ETL.")
+        return "\n".join(lineas)
 
     def _prompt_sistema(self) -> str:
-        return INSTRUCCIONES.format(hoy=date.today().isoformat(), cobertura=self._consultor.cobertura(),
-                                    diccionario=self._diccionario.leer())
+        return INSTRUCCIONES.format(hoy=date.today().isoformat(), periodos=self._periodos(),
+                                    cobertura=self._consultor.cobertura(), diccionario=self._diccionario.leer())
 
     # ------------------------------------------------------------ puerto AsistenteDatos
     def preguntar(self, pregunta: str, historial: list[MensajeChat]) -> RespuestaAsistente:

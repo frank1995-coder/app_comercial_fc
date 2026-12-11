@@ -25,6 +25,10 @@ CREATE TABLE core.fact_producto(anio_mes INTEGER, fecha_mes DATE, id_bodega BIGI
 CREATE TABLE core.fact_venta_detalle(fecha DATE, periodo INTEGER, id_bodega BIGINT, id_producto BIGINT,
   id_venta_cab BIGINT, usuario_factura VARCHAR, subtotal DOUBLE, devolucion DOUBLE, costo_venta DOUBLE,
   costo_devolucion DOUBLE, valor_recuperar DOUBLE, costo_bonificacion DOUBLE, cantidad_vendida DOUBLE);
+CREATE TABLE core.fact_ticket(anio_mes INTEGER, fecha_mes DATE, id_bodega BIGINT, usuario_factura VARCHAR, ticket_mes BIGINT);
+CREATE TABLE core.dim_usuario(usuario_factura VARCHAR, nombre VARCHAR, puesto VARCHAR, numero_identificacion VARCHAR);
+CREATE TABLE core.psto_vendedor(usuario_factura VARCHAR, empresa_general VARCHAR, anio INTEGER, status VARCHAR, mes INTEGER,
+  tipo_presupuesto VARCHAR, mes_nombre VARCHAR, fecha_mes DATE, laboratorio VARCHAR, presupuesto DOUBLE);
 CREATE TABLE etl.bitacora(id INTEGER, id_corrida VARCHAR, tabla VARCHAR, particion VARCHAR, filas BIGINT,
   lotes INTEGER, estado VARCHAR, mensaje VARCHAR, inicio TIMESTAMP, fin TIMESTAMP);
 """
@@ -73,6 +77,30 @@ def db_path(tmp_path: Path) -> Path:
         for b, v in filas_d:
             c.execute("INSERT INTO core.fact_venta_detalle VALUES (?, ?, ?, 100, 1, 'u', ?, 0, ?, 0, 0, 0, 1)",
                       [f, 20260300 + dia, b, v, v * 0.7])
+    # fact_producto y fact_ticket cuadran con fact_pdv_mes (las filas LE de enero ya son parte de la venta)
+    c.execute("""INSERT INTO core.fact_producto
+      SELECT p.anio_mes, make_date(p.anio_mes // 100, p.anio_mes % 100, 1), p.id_bodega, 1, 'u',
+             p.venta_comercial - coalesce(x.v, 0), p.utilidad_bruta_comercial - coalesce(x.u, 0), 1, 0, 0, NULL
+      FROM core.fact_pdv_mes p
+      LEFT JOIN (SELECT anio_mes, id_bodega, sum(venta_neta) v, sum(utilidad_bruta_neta) u FROM core.fact_producto GROUP BY ALL) x
+        USING (anio_mes, id_bodega)""")
+    c.execute("""INSERT INTO core.fact_ticket SELECT anio_mes, make_date(anio_mes // 100, anio_mes % 100, 1), id_bodega, 'u', ticket_mes
+                 FROM core.fact_pdv_mes""")
+    # vendedores de enero 2026 en DURAN: ana (FIJO, FC001), beto (FIJO, FC002), caro (BACKUP en FC001 y FC002),
+    # dani (BACKUP sin venta) y eva (vende sin PSTO_VENDEDOR)
+    c.execute("""INSERT INTO core.dim_usuario VALUES ('ana','ANA A','VENDEDOR','0999'),('beto','BETO B','ADMINISTRADOR','0998'),
+      ('caro','CARO C','VENDEDOR BACKUP','0997'),('dani','DANI D','VENDEDOR BACKUP','0996'),('eva','EVA E','VENDEDOR','0995')""")
+    # se reparten las filas de enero 2026 entre vendedores (los totales por bodega no cambian)
+    for usuario, bodega, producto in (("ana", 1, 1), ("caro", 1, 999), ("eva", 1, 100), ("beto", 2, 1),
+                                      ("caro", 2, 100), ("ana", 3, 1)):
+        c.execute("UPDATE core.fact_producto SET usuario_factura = ? WHERE anio_mes = 202601 AND id_bodega = ? "
+                  "AND id_producto = ?", [usuario, bodega, producto])
+    for u, pdv, st, vol, ub in (("ana", "FC001", "FIJO", 500, 100), ("beto", "FC002", "FIJO", 500, 100),
+                                ("caro", "FC001", "BACKUP", 100, 25), ("caro", "FC002", "BACKUP", 100, 25),
+                                ("dani", "FC001", "BACKUP", 80, 20), ("ana", "FC003", "FIJO", 1, 1)):
+        for tipo, val in (("Volumen", vol), ("Utilidad", ub)):
+            c.execute("INSERT INTO core.psto_vendedor VALUES (?, ?, 2026, ?, 1, ?, 'ENERO', '2026-01-01', NULL, ?)",
+                      [u, pdv, st, tipo, val])
     c.execute("INSERT INTO etl.bitacora VALUES (1,'x','t','p',1,1,'OK',NULL,now(),TIMESTAMP '2026-03-16 06:00:00')")
     c.close()
     return ruta

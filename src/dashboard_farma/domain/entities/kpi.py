@@ -27,6 +27,7 @@ class RegistroPdvMes:
     transacciones: float | None    # Transacciones (FACT_TICKET)
     ppto_venta: float | None       # Psto Venta
     ppto_ub: float | None          # Psto UB
+    zona_pdv: str | None = None    # zona principal del PDV (zona = la de la bodega que generó la fila)
 
 
 @dataclass(frozen=True)
@@ -325,3 +326,82 @@ class ParetoLE:
     @property
     def grupo_fijo(self) -> bool:
         return self.dia_actual >= self.dia_fijacion
+
+
+# ----------------------------------------------------------------------
+# Presupuesto por vendedor (página "Presp Vendedor" del PBIX)
+# ----------------------------------------------------------------------
+@dataclass(frozen=True)
+class RegistroVentaVendedor:
+    """Venta de un vendedor en una bodega (grano: usuario × PDV × zona de la bodega) en un mes."""
+    usuario: str
+    nombre: str | None
+    puesto: str | None
+    pdv: str | None
+    zona: str | None
+    venta: float | None
+    ub: float | None
+
+
+@dataclass(frozen=True)
+class RegistroPresupuestoVendedor:
+    """PSTO_VENDEDOR de un mes: un vendedor en un PDV con su estado (FIJO / BACKUP)."""
+    usuario: str
+    nombre: str | None
+    puesto: str | None
+    pdv: str
+    status: str | None
+    ppto_venta: float | None     # tipo 'Volumen'
+    ppto_ub: float | None        # tipo 'Utilidad'
+    zonas: tuple[str, ...]       # zonas de las bodegas de ese PDV
+
+
+@dataclass(frozen=True)
+class FilaVendedor:
+    """Una fila de la tabla (o el total), con las medidas del PBI."""
+    usuario: str | None
+    nombre: str
+    puesto: str | None
+    venta: float | None
+    venta_proy: float | None
+    ppto_venta: float | None
+    meta_diaria: float | None
+    cumpl_venta: float | None
+    cumpl_venta_proy: float | None
+    ub: float | None
+    ub_proy: float | None
+    ppto_ub: float | None
+    cumpl_ub: float | None
+    cumpl_ub_proy: float | None
+    n_pdv: int = 0
+
+
+@dataclass(frozen=True)
+class TablaVendedores:
+    status: str
+    total: FilaVendedor
+    filas: tuple[FilaVendedor, ...]
+
+
+@dataclass(frozen=True)
+class PresupuestoVendedores:
+    anio_mes: int
+    zona: str | None
+    pdv: str | None
+    fecha_reporte: date | None
+    dias_transcurridos: int
+    dias_totales: int
+    fijos: TablaVendedores
+    backups: TablaVendedores
+    sin_presupuesto: TablaVendedores   # venden en el filtro pero no tienen PSTO_VENDEDOR (el PBI no los muestra)
+
+
+@dataclass(frozen=True)
+class UbicacionBodega:
+    """Coordenadas de una bodega (core.dim_bodega.latitud / longitud) y el PDV al que pertenece."""
+    codigo: str
+    nombre: str | None
+    pdv: str
+    zona: str | None
+    latitud: float
+    longitud: float

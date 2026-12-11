@@ -38,6 +38,7 @@ def crear_asistente(settings: Settings | None = None) -> AsistenteDatos:
         DiccionarioArchivo(s.diccionario_path),
         modelo=s.llm_modelo, api_key=s.openai_api_key, temperatura=s.llm_temperatura,
         base_url=s.llm_base_url, razonamiento=None if s.llm_razonamiento in (None, "none") else s.llm_razonamiento,
+        consultas=crear_consultas(s),                # métricas certificadas: mismas cifras que el tablero
     )
 
 

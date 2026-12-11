@@ -23,6 +23,10 @@ class ConsultorSQL(Protocol):
         """Columnas reales y algunas filas de ejemplo de core.<tabla>."""
         ...
 
+    def buscar_valores(self, tipo: str, texto: str, limite: int = 15) -> list[tuple]:
+        """Busca PDV, vendedores, zonas, laboratorios o productos por texto aproximado."""
+        ...
+
     def cobertura(self) -> str:
         """Hasta qué fecha llega cada tabla de hechos (texto para el LLM)."""
         ...

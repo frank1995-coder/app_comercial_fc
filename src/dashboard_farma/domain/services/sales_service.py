@@ -16,18 +16,30 @@ from datetime import date
 from ..entities import (
     CeldaPareto, ComparacionPeriodo, FilaCentinela, FilaPareto, GrupoPareto, ParetoLE, PlanCentinela,
     Cierre, CierrePdv, DetallePdv, EstadoDatos, FilaMatrizLe, Lineas, Metadatos, Metrica,
-    PdvNuevo, PuntoMensual, RegistroLeMes, RegistroPdvMes, ResumenGrupo, ResumenLinea, ResumenPdv,
+    PdvNuevo, PresupuestoVendedores, PuntoMensual, UbicacionBodega, RegistroLeMes, RegistroPdvMes, ResumenGrupo, ResumenLinea, ResumenPdv,
 )
 from ..ports import RepositorioComercial
 from ..value_objects.date_range import Alcance, Corte
+from . import presupuesto_vendedor
 from .kpi_calculator import Banda, dividir, proyectar, sumar
 
 SIN_ZONA = "SIN ZONA"
 
 
+_CAMPOS = ("venta", "ub", "transacciones", "ppto_venta", "ppto_ub")
+
+
+def _sumar_registros(regs: list[RegistroPdvMes], zona: str | None) -> RegistroPdvMes:
+    r0 = regs[0]
+    valores = {c: sumar(getattr(r, c) for r in regs) for c in _CAMPOS}
+    return RegistroPdvMes(pdv=r0.pdv, nombre=r0.nombre, zona=zona, region=r0.region, anio_mes=r0.anio_mes,
+                          zona_pdv=zona, **valores)
+
+
 @dataclass
 class _Datos:
-    pdv: dict[tuple[str, int], RegistroPdvMes]
+    pdv: dict[tuple[str, int], RegistroPdvMes]       # PDV × mes (todas sus bodegas)
+    zona_mes: dict[tuple[str, int], RegistroPdvMes]  # zona × mes, por la zona de cada bodega (como el PBI)
     info: dict[str, RegistroPdvMes]                 # último registro de cada PDV (nombre, zona)
     le: dict[tuple[str, int, str], RegistroLeMes]
     laboratorios: list[str]
@@ -41,7 +53,8 @@ class ServicioComercial:
                  ttl_segundos: float = 300, reloj: Callable[[], float] = time.monotonic,
                  grupo_centinela: Iterable[str] = (), mes_inicio_centinela: int = 6,
                  minimos_le: dict[str, float] | None = None, dia_base_pareto: int = 9,
-                 corte_pareto: float = 0.8) -> None:
+                 corte_pareto: float = 0.8, hoy: Callable[[], date] = date.today) -> None:
+        self._hoy = hoy
         self._repo = repositorio
         self._centinela = tuple(grupo_centinela)
         self._mes_centinela = mes_inicio_centinela
@@ -64,14 +77,22 @@ class ServicioComercial:
             ahora = self._reloj()
             if self._cache and ahora - self._cache[0] < self._ttl:
                 return self._cache[1]
-            regs = self._repo.registros_pdv_mes(self._desde)
+            filas = self._repo.registros_pdv_mes(self._desde)
             le = self._repo.registros_le_mes(self._desde)
-            pdv = {(r.pdv, r.anio_mes): r for r in regs}
+            por_pdv: dict[tuple[str, int], list[RegistroPdvMes]] = defaultdict(list)
+            por_zona: dict[tuple[str, int], list[RegistroPdvMes]] = defaultdict(list)
+            for r in filas:
+                por_pdv[(r.pdv, r.anio_mes)].append(r)
+                por_zona[(r.zona or SIN_ZONA, r.anio_mes)].append(r)
+            pdv = {k: _sumar_registros(v, v[0].zona_pdv or v[0].zona) for k, v in por_pdv.items()}
+            zona_mes = {k: _sumar_registros(v, k[0]) for k, v in por_zona.items()}
+            regs = list(pdv.values())
             info: dict[str, RegistroPdvMes] = {}
             for r in sorted(regs, key=lambda r: r.anio_mes):
                 info[r.pdv] = r
             datos = _Datos(
                 pdv=pdv,
+                zona_mes=zona_mes,
                 info=info,
                 le={(r.pdv, r.anio_mes, r.laboratorio): r for r in le},
                 laboratorios=sorted({r.laboratorio for r in le}),
@@ -154,13 +175,33 @@ class ServicioComercial:
         return [self._resumen_pdv(d, p, meses, ant) for p in self._pdvs_del_periodo(d, meses)]
 
     def resumen_zonas(self, corte: Corte, alcance: Alcance) -> tuple[ResumenGrupo, list[ResumenGrupo]]:
+        """Montos por la zona de cada bodega (igual que el PBI); conteo y bandas por la zona principal del PDV."""
+        d = self._datos()
+        meses = corte.meses(alcance)
+        ant = self._meses_ant(meses)
         pdvs = self.resumen_pdvs(corte, alcance)
         por_zona: dict[str, list[ResumenPdv]] = defaultdict(list)
         for p in pdvs:
             por_zona[p.zona or SIN_ZONA].append(p)
-        zonas = [self._agrupar(z, ps) for z, ps in por_zona.items()]
+
+        def grupo(nombre: str, claves: list[str]) -> ResumenGrupo:
+            def s_(campo: str, ms: list[int]) -> float | None:
+                return sumar(getattr(d.zona_mes[(z, m)], campo) for z in claves for m in ms if (z, m) in d.zona_mes)
+            venta = Metrica(s_("venta", meses), s_("ppto_venta", meses), s_("venta", ant))
+            tx = Metrica(s_("transacciones", meses), None, s_("transacciones", ant))
+            base = self._agrupar(nombre, [p for z in claves for p in por_zona.get(z, [])])
+            return ResumenGrupo(
+                nombre=nombre, n_pdv=base.n_pdv, venta=venta,
+                ub=Metrica(s_("ub", meses), s_("ppto_ub", meses), s_("ub", ant)), transacciones=tx,
+                ticket=Metrica(dividir(venta.actual, tx.actual), None, dividir(venta.anterior, tx.anterior)),
+                distribucion=base.distribucion,
+            )
+
+        mset = set(meses)
+        nombres = sorted({z for (z, m), r in d.zona_mes.items() if m in mset and (r.venta or r.ppto_venta or r.transacciones)})
+        zonas = [grupo(z, [z]) for z in nombres]
         zonas.sort(key=lambda g: g.venta.actual or 0, reverse=True)
-        return self._agrupar("Total", pdvs), zonas
+        return grupo("Total", nombres), zonas
 
     def detalle_pdv(self, pdv: str, corte: Corte, alcance: Alcance) -> DetallePdv | None:
         d = self._datos()
@@ -245,10 +286,18 @@ class ServicioComercial:
         out.sort(key=lambda n: n.primer_mes, reverse=True)
         return out
 
+    def _zona_de(self, d: _Datos, pdv: str) -> str:
+        info = d.info.get(pdv)
+        return self._zona(info) if info else SIN_ZONA
+
     def lineas(self, corte: Corte, alcance: Alcance, zona: str | None = None) -> Lineas:
+        """Igual que [Venta LE] / [Psto LE] del PBI: todo PDV con venta o presupuesto LE en el periodo,
+        aunque ese mes no tenga venta ni presupuesto general (ej. una apertura con meta LE anticipada)."""
         d = self._datos()
         meses = corte.meses(alcance)
-        pdvs = {p for p in self._pdvs_del_periodo(d, meses) if zona is None or self._zona(d.info[p]) == zona}
+        mset = set(meses)
+        candidatos = set(self._pdvs_del_periodo(d, meses)) | {p for (p, m, _l) in d.le if m in mset}
+        pdvs = {p for p in candidatos if zona is None or self._zona_de(d, p) == zona}
         return self._lineas(d, meses, pdvs)
 
     def _lineas(self, d: _Datos, meses: list[int], pdvs: set[str]) -> Lineas:
@@ -260,7 +309,7 @@ class ServicioComercial:
 
         labs = d.laboratorios
         total = Metrica(le(pdvs, labs, meses, "venta"), le(pdvs, labs, meses, "ppto"), le(pdvs, labs, ant, "venta"))
-        venta_total = sumar(self._sum(d, p, meses, "venta") for p in pdvs)
+        venta_total = sumar(self._sum(d, p, meses, "venta") for p in pdvs if p in d.info)
         resumen_labs = []
         for l in labs:
             v = Metrica(le(pdvs, [l], meses, "venta"), le(pdvs, [l], meses, "ppto"), le(pdvs, [l], ant, "venta"))
@@ -278,15 +327,39 @@ class ServicioComercial:
             fila_total = Metrica(le([p], labs, meses, "venta"), le([p], labs, meses, "ppto"), le([p], labs, ant, "venta"))
             if fila_total.actual is None and fila_total.presupuesto is None:
                 continue
-            info = d.info[p]
+            info = d.info.get(p)
             matriz.append(FilaMatrizLe(
-                pdv=p, nombre=info.nombre, zona=self._zona(info), total=fila_total,
+                pdv=p, nombre=info.nombre if info else p, zona=self._zona_de(d, p), total=fila_total,
                 por_laboratorio={l: Metrica(le([p], [l], meses, "venta"), le([p], [l], meses, "ppto"),
                                             le([p], [l], ant, "venta")) for l in labs_presentes},
             ))
         matriz.sort(key=lambda f: (f.total.cumplimiento is None, f.total.cumplimiento or 0))
         return Lineas(total=total, mix_venta=dividir(total.actual, venta_total),
                       laboratorios=resumen_labs, matriz=matriz)
+
+    def serie_mensual(self, anio: int, zona: str | None = None, pdv: str | None = None) -> list[PuntoMensual]:
+        """Venta, presupuesto y año anterior mes a mes del total, de una zona (por bodega, como el PBI) o de un PDV."""
+        d = self._datos()
+        if pdv:
+            fuente, claves = d.pdv, [pdv]
+        else:
+            fuente = d.zona_mes
+            claves = [zona] if zona else sorted({z for z, _ in d.zona_mes})
+        ultimo = d.meses_con_venta[-1] if d.meses_con_venta else 0
+        parcial = self._mes_parcial(d)
+        f = d.estado.fecha_datos
+        serie = []
+        for mes in range(1, 13):
+            am = anio * 100 + mes
+            s_ = lambda campo, m=am: sumar(getattr(fuente[(k, m)], campo) for k in claves if (k, m) in fuente)
+            venta = s_("venta")
+            serie.append(PuntoMensual(
+                anio_mes=am, venta=venta, ppto=s_("ppto_venta"), anterior=s_("venta", am - 100), ub=s_("ub"),
+                ppto_ub=s_("ppto_ub"), transacciones=s_("transacciones"), es_futuro=am > ultimo,
+                es_parcial=am == parcial,
+                venta_proyectada=proyectar(venta, f.day, Corte.desde_anio_mes(am).dias_del_mes) if am == parcial and f else None,
+            ))
+        return serie
 
     # ------------------------------------------------------------ Plan Centinela
     def _mes_parcial(self, d: _Datos) -> int | None:
@@ -481,3 +554,14 @@ class ServicioComercial:
         filas.sort(key=lambda f: -f.falta)
         return ParetoLE(anio_mes=corte.anio_mes, dia_base=base, dia_actual=ultimo_dia, dias_mes=dias_mes,
                         corte_pareto=self._corte_pareto, grupos=grupos, filas=filas, dia_fijacion=self._dia_base)
+
+    # ------------------------------------------------------------ presupuesto por vendedor
+    def presupuesto_vendedores(self, corte: Corte, zona: str | None = None,
+                               pdv: str | None = None) -> PresupuestoVendedores:
+        ventas, pptos = self._repo.registros_vendedor_mes(corte.anio_mes)
+        return presupuesto_vendedor.calcular(ventas, pptos, anio_mes=corte.anio_mes,
+                                             fecha_datos=self._datos().estado.fecha_datos, hoy=self._hoy(),
+                                             zona=zona, pdv=pdv)
+
+    def ubicaciones(self) -> list[UbicacionBodega]:
+        return self._repo.ubicaciones_bodega()

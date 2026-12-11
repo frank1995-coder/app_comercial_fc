@@ -4,6 +4,15 @@
 -- Carga completa (reemplazo) en cada corrida: son Excel de cientos/miles de filas.
 -- =====================================================================
 
+-- Coordenadas de cada bodega (archivo data/coordenadas_bodega.txt, comando: run_etl.py coordenadas).
+-- Se guardan aquí para que sobrevivan a 'init --recrear-core'; dim_bodega las toma de esta tabla.
+CREATE TABLE IF NOT EXISTS ref.coordenadas_bodega (
+    codigo      VARCHAR PRIMARY KEY,         -- DIM_BODEGA[codigo]
+    latitud     DOUBLE,
+    longitud    DOUBLE,
+    _cargado_en TIMESTAMP DEFAULT current_timestamp
+);
+
 -- BUDGETS PUNTO_VENTA.xlsx: BUD_VENTA, BUD_UTILIDAD, BUD_LE_PDV, BUD_LMED_PDV,
 -- BUD_DESCTZ_PDV, BUD_DESCTZ_PDV8  (unpivot de meses)
 CREATE TABLE IF NOT EXISTS ref.psto_pdv (

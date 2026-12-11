@@ -7,6 +7,7 @@ Uso, desde la raíz del proyecto con el .venv:
     .venv\\Scripts\\python duckdb\\run_etl.py cargar --tablas dim_bodega fact_venta_cabecera
     .venv\\Scripts\\python duckdb\\run_etl.py cargar --tablas fact_venta_detalle --desde 20251101
     .venv\\Scripts\\python duckdb\\run_etl.py sharepoint  carga los Excel de data/sharepoint (--forzar recarga aunque no cambiaron)
+    .venv\\Scripts\\python duckdb\\run_etl.py coordenadas carga data/coordenadas_bodega.txt en dim_bodega (--archivo otro)
     .venv\\Scripts\\python duckdb\\run_etl.py refrescar   recalcula core sin extraer
     .venv\\Scripts\\python duckdb\\run_etl.py estado      filas por tabla, marcas de agua y última corrida
     .venv\\Scripts\\python duckdb\\run_etl.py relaciones  PK/FK del modelo core
@@ -56,6 +57,8 @@ def _argumentos(argv):
     sub.add_parser("refrescar").add_argument("--desde", type=_fecha)
     sub.add_parser("sharepoint", help="carga los Excel de data/sharepoint a ref y refresca core").add_argument(
         "--forzar", action="store_true", help="descargar aunque el archivo no haya cambiado")
+    sub.add_parser("coordenadas", help="carga latitud/longitud de las bodegas en core.dim_bodega").add_argument(
+        "--archivo", default=None, help="por defecto data/coordenadas_bodega.txt")
     sub.add_parser("estado")
     sub.add_parser("relaciones")
     return ap.parse_args(argv)
@@ -109,6 +112,15 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.comando == "sharepoint":
             return _cargar_sharepoint(cfg, con, almacen, estado, forzar=args.forzar)
+
+        if args.comando == "coordenadas":
+            from pathlib import Path
+            from etl.coordenadas import cargar
+            almacen.inicializar()
+            archivo = Path(args.archivo) if args.archivo else cfg.ruta_duckdb.parent.parent / "data" / "coordenadas_bodega.txt"
+            r = cargar(con, archivo)
+            log.info("Coordenadas desde %s: %s", archivo, r)
+            return 0
 
         if args.comando == "refrescar":
             almacen.inicializar()

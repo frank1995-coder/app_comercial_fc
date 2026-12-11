@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from ..entities import (
-    Cierre, DetallePdv, Lineas, Metadatos, ParetoLE, PdvNuevo, PlanCentinela, ResumenGrupo, ResumenPdv,
+    Cierre, DetallePdv, Lineas, Metadatos, ParetoLE, PdvNuevo, PlanCentinela, PresupuestoVendedores, PuntoMensual, ResumenGrupo, ResumenPdv, UbicacionBodega,
 )
 from ..value_objects.date_range import Alcance, Corte
 
@@ -36,4 +36,17 @@ class ConsultasComerciales(Protocol):
 
     def pareto_le(self, corte: Corte, zona: str | None = None) -> ParetoLE | None:
         """PDV que suman el 80 % de la brecha LE de su zona, fijos desde el día base."""
+        ...
+
+    def serie_mensual(self, anio: int, zona: str | None = None, pdv: str | None = None) -> list[PuntoMensual]:
+        """Mes a mes del total, de una zona o de un PDV."""
+        ...
+
+    def presupuesto_vendedores(self, corte: Corte, zona: str | None = None,
+                               pdv: str | None = None) -> PresupuestoVendedores:
+        """Cumplimiento del presupuesto por vendedor (fijos y backups), igual a la página Presp Vendedor."""
+        ...
+
+    def ubicaciones(self) -> list[UbicacionBodega]:
+        """Bodegas con coordenadas, para el mapa."""
         ...

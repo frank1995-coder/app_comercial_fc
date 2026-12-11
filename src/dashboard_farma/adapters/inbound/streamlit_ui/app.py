@@ -23,13 +23,15 @@ from dashboard_farma.adapters.inbound.streamlit_ui.components.marca import logo_
 from dashboard_farma.adapters.inbound.streamlit_ui.components.theme import aplicar_tema  # noqa: E402
 from dashboard_farma.adapters.inbound.streamlit_ui.services import comercial as svc  # noqa: E402
 from dashboard_farma.adapters.inbound.streamlit_ui.vistas import (  # noqa: E402
-    asistente, centinela, cierre, lineas, nuevos, pareto, pdv, zona,
+    asistente, centinela, cierre, lineas, mapa, nuevos, pareto, pdv, vendedores, zona,
 )
 from dashboard_farma.domain.value_objects import Alcance, etiqueta_anio_mes  # noqa: E402
 
 MENU = {
     "pdv": (":material/storefront:", "Puntos de venta", "Cumplimiento por PDV"),
     "zona": (":material/map:", "Zonas", "Total compañía y ranking de zonas"),
+    "mapa": (":material/public:", "Mapa 3D", "Bodegas en el mapa · altura y color por cumplimiento"),
+    "vendedor": (":material/badge:", "Presp Vendedor", "Cumplimiento por vendedor · fijos y backups"),
     "cierre": (":material/flag:", "Cierre del mes", "Proyección a fin de mes"),
     "nuevos": (":material/trending_up:", "Aperturas", "PDV nuevos de los últimos 12 meses"),
     "centinela": (":material/shield:", "Plan Centinela", "Antes vs después del descuento permanente"),
@@ -38,7 +40,7 @@ MENU = {
     "asistente": (":material/chat:", "Asistente de datos", "Pregunta y el asistente consulta la base por ti"),
 }
 MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
-SIN_PERIODO = {"cierre", "pareto", "centinela"}   # vistas que no usan Acumulado / Solo el mes
+SIN_PERIODO = {"cierre", "pareto", "centinela", "vendedor"}   # vistas que no usan Acumulado / Solo el mes
 
 
 def _menu_lateral(meta) -> None:
@@ -119,7 +121,7 @@ def main() -> None:
         asistente.render()
         return
     corte, alcance = _barra_superior(meta)
-    if meta.mes_parcial == corte.anio_mes and tab not in ("cierre", "pareto", "centinela"):
+    if meta.mes_parcial == corte.anio_mes and tab not in ("cierre", "pareto", "centinela", "vendedor"):
         f = meta.estado.fecha_datos
         ui.nota(f"{corte.etiqueta} va al día <b>{f.day}</b>: la venta es parcial y el presupuesto es del mes completo. "
                 f"Para ver cómo cerraría, abre <a href=\"{sm.url(tab='cierre', pdv=None)}\" target=\"_self\"><b>Cierre del mes</b></a>.")
@@ -132,6 +134,10 @@ def main() -> None:
                 lineas.render(corte, alcance, meta.zonas, meta.estado.ultimo_mes_producto)
             elif tab == "centinela":
                 centinela.render(corte, tema)
+            elif tab == "mapa":
+                mapa.render(corte, alcance, meta.zonas)
+            elif tab == "vendedor":
+                vendedores.render(corte, meta.zonas)
             elif tab == "pareto":
                 pareto.render(corte, tema)
             else:

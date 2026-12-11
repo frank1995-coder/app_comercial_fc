@@ -6,7 +6,9 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..entities import EstadoDatos, RegistroLeDia, RegistroLeMes, RegistroPdvMes
+from ..entities import (
+    EstadoDatos, RegistroLeDia, RegistroLeMes, RegistroPdvMes, RegistroPresupuestoVendedor, RegistroVentaVendedor, UbicacionBodega,
+)
 
 
 class RepositorioComercial(Protocol):
@@ -20,6 +22,16 @@ class RepositorioComercial(Protocol):
 
     def registros_le_dia(self, anio_mes: int) -> list[RegistroLeDia]:
         """Venta LE diaria por PDV y laboratorio dentro de un mes (para el seguimiento del Pareto)."""
+        ...
+
+    def registros_vendedor_mes(
+        self, anio_mes: int,
+    ) -> tuple[list[RegistroVentaVendedor], list[RegistroPresupuestoVendedor]]:
+        """Venta por vendedor × bodega y PSTO_VENDEDOR del mes (página Presp Vendedor)."""
+        ...
+
+    def ubicaciones_bodega(self) -> list[UbicacionBodega]:
+        """Bodegas activas con latitud y longitud cargadas."""
         ...
 
     def estado_datos(self) -> EstadoDatos:

@@ -18,7 +18,7 @@ import streamlit as st
 
 from dashboard_farma.config.container import crear_consultas
 from dashboard_farma.domain.entities import (
-    Cierre, DetallePdv, Lineas, Metadatos, ParetoLE, PdvNuevo, PlanCentinela, ResumenGrupo, ResumenPdv,
+    Cierre, DetallePdv, Lineas, Metadatos, ParetoLE, PdvNuevo, PlanCentinela, PresupuestoVendedores, ResumenGrupo, ResumenPdv, UbicacionBodega,
 )
 from dashboard_farma.domain.ports import ConsultasComerciales
 from dashboard_farma.domain.value_objects import Alcance, Corte
@@ -108,6 +108,18 @@ def get_centinela(corte: int, inicio: int | None = None) -> PlanCentinela | None
 @_protegido
 def get_pareto(corte: int) -> ParetoLE | None:
     return _puerto().pareto_le(Corte.desde_anio_mes(corte))
+
+
+@st.cache_data(ttl=TTL, show_spinner=False)
+@_protegido
+def get_presupuesto_vendedores(corte: int, zona: str | None = None, pdv: str | None = None) -> PresupuestoVendedores:
+    return _puerto().presupuesto_vendedores(Corte.desde_anio_mes(corte), zona, pdv)
+
+
+@st.cache_data(ttl=TTL, show_spinner=False)
+@_protegido
+def get_ubicaciones() -> list[UbicacionBodega]:
+    return _puerto().ubicaciones()
 
 
 def refrescar() -> None:

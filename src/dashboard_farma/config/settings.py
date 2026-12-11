@@ -23,7 +23,7 @@ class Settings:
     duckdb_hilos: int | None
     desde_anio_mes: int          # primer mes que se lee (incluye el año anterior para comparar)
     ttl_segundos: int            # caducidad de la caché de datos
-    zonas_excluidas: str         # regex SIMILAR TO de zonas que no son PDV
+    zonas_excluidas: str | None  # regex SIMILAR TO de zonas a excluir; vacío = ninguna (igual que el PBI)
     centinela_pdvs: tuple[str, ...] = ()        # grupo del Plan Centinela
     centinela_mes_inicio: int = 6               # mes desde el que rige el descuento (1-12)
     minimos_le: dict | None = None              # mínimo de cumplimiento por laboratorio (resto 100 %)
@@ -50,7 +50,7 @@ class Settings:
             duckdb_hilos=int(hilos) if hilos else None,
             desde_anio_mes=int(os.getenv("APP_DESDE_ANIO_MES", "202401")),
             ttl_segundos=int(os.getenv("APP_CACHE_TTL", "600")),
-            zonas_excluidas=os.getenv("APP_ZONAS_EXCLUIDAS", "(BODEGA|ADMIN).*"),
+            zonas_excluidas=os.getenv("APP_ZONAS_EXCLUIDAS", "") or None,
             centinela_pdvs=tuple(x.strip().upper() for x in os.getenv(
                 "APP_CENTINELA_PDV", "FC127,FC128,FC129,FC130,FC133,FC135,FC230").split(",") if x.strip()),
             centinela_mes_inicio=int(os.getenv("APP_CENTINELA_MES_INICIO", "6")),

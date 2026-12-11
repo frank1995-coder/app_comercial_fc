@@ -94,6 +94,30 @@ class ConsultorSqlDuckDB:
             texto += "\nEjemplo:\n" + "\n".join(str(dict(zip(muestra.columnas, f))) for f in muestra.filas)
         return texto
 
+    BUSQUEDAS = {
+        "pdv": ("SELECT empresa_general AS pdv, min(nombre) AS nombre, mode(zona_comercial) AS zona, min(canton) AS canton "
+                "FROM core.dim_bodega WHERE empresa_general IS NOT NULL GROUP BY 1 "
+                "HAVING max(strip_accents(lower(empresa_general || ' ' || coalesce(nombre,'') || ' ' || coalesce(canton,'') || ' ' || "
+                "coalesce(provincia,'') || ' ' || coalesce(zona_comercial,'')))) LIKE ? ORDER BY 1"),
+        "vendedor": ("SELECT usuario_factura, nombre, puesto FROM core.dim_usuario "
+                     "WHERE strip_accents(lower(coalesce(nombre,'') || ' ' || usuario_factura)) LIKE ? ORDER BY nombre"),
+        "zona": ("SELECT zona_comercial, region, count(DISTINCT empresa_general) AS pdv FROM core.dim_bodega "
+                 "WHERE strip_accents(lower(coalesce(zona_comercial,''))) LIKE ? GROUP BY ALL ORDER BY 1"),
+        "laboratorio": ("SELECT laboratorio_unificado FROM core.dim_laboratorio "
+                        "WHERE strip_accents(lower(laboratorio_unificado)) LIKE ? ORDER BY 1"),
+        "producto": ("SELECT id_producto, nombre, generico, linea_1 FROM core.dim_producto "
+                     "WHERE strip_accents(lower(coalesce(nombre,'') || ' ' || coalesce(generico,''))) LIKE ? ORDER BY nombre"),
+    }
+
+    def buscar_valores(self, tipo: str, texto: str, limite: int = 15) -> list[tuple]:
+        sql = self.BUSQUEDAS.get(tipo)
+        if not sql:
+            return []
+        import unicodedata
+        limpio = "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if unicodedata.category(c) != "Mn")
+        patron = "%" + "%".join(limpio.split()) + "%"
+        return [tuple(_valor(v) for v in f) for f in self._cx.consultar(sql + f" LIMIT {int(limite)}", [patron])]
+
     def cobertura(self) -> str:
         partes = []
         for tabla, expr in TABLAS_HECHOS.items():

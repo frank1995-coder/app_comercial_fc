@@ -84,3 +84,61 @@ def test_agente_crea_grafico(consultor):
     assert len(r.graficos) == 1
     g = r.graficos[0]
     assert g.tipo == "barra" and g.eje_x == "zona" and ("DURAN", 2000.0) in g.datos.filas
+
+
+def _asistente(consultor, consultas, mensajes):
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+
+    from dashboard_farma.adapters.outbound.archivos.diccionario import DiccionarioArchivo
+    from dashboard_farma.adapters.outbound.llm.asistente_langchain import AsistenteLangChain
+
+    class LLMFalso(GenericFakeChatModel):
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    return AsistenteLangChain(consultor, DiccionarioArchivo(DICCIONARIO), modelo="falso", api_key="x",
+                              llm=LLMFalso(messages=iter(mensajes)), consultas=consultas)
+
+
+def test_metrica_certificada_igual_al_tablero(consultor, consultas):
+    pytest.importorskip("langchain")
+    from langchain_core.messages import AIMessage
+
+    from dashboard_farma.domain.value_objects import Alcance, Corte
+
+    a = _asistente(consultor, consultas, [
+        AIMessage(content="", tool_calls=[{"name": "kpi_resumen", "id": "1",
+                                           "args": {"anio_mes": 202603, "alcance": "acumulado", "pdv": "fc001"}}]),
+        AIMessage(content="FC001 va al 110 %."),
+    ])
+    r = a.preguntar("¿cómo va FC001?", [])
+    tablero = next(p for p in consultas.resumen_pdvs(Corte(2026, 3), Alcance.ACUMULADO) if p.pdv == "FC001")
+    fila = r.consultas[0].filas[0]
+    assert "métrica certificada" in r.consultas[0].sql
+    assert fila[3] == round(tablero.venta.actual, 2) and fila[5] == round(tablero.venta.cumplimiento * 100, 1)
+
+
+def test_serie_mensual_con_grafico(consultor, consultas):
+    pytest.importorskip("langchain")
+    from langchain_core.messages import AIMessage
+
+    a = _asistente(consultor, consultas, [
+        AIMessage(content="", tool_calls=[{"name": "serie_mensual", "id": "1", "args": {"anio": 2026, "graficar": True}}]),
+        AIMessage(content="Listo."),
+    ])
+    r = a.preguntar("grafica la venta mensual 2026", [])
+    assert len(r.graficos) == 1 and r.graficos[0].eje_x == "Mes"
+    assert r.graficos[0].datos.filas[0][0] == "Ene"
+
+
+def test_periodos_en_el_prompt(consultor, consultas):
+    pytest.importorskip("langchain")
+    a = _asistente(consultor, consultas, [])
+    texto = a._periodos()
+    assert "Último mes cerrado: Feb 2026" in texto and "día 15" in texto
+
+
+def test_buscar_valores(consultor):
+    assert consultor.buscar_valores("pdv", "farmacia dos")[0][0] == "FC002"
+    assert consultor.buscar_valores("zona", "sierra")[0][0] == "SIERRA NORTE"
+    assert consultor.buscar_valores("otro", "x") == []
